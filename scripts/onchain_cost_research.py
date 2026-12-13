@@ -8,9 +8,10 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 API = "https://api.geckoterminal.com/api/v2"
+API_VERSION = "20230203"
 
 def fetch_json(url):
-    req = Request(url, headers={"Accept":"application/json","User-Agent":"onchain-execution-cost-research/0.1"})
+    req = Request(url, headers={"Accept":f"application/json;version={API_VERSION}","User-Agent":"onchain-execution-cost-research/0.1"})
     try:
         with urlopen(req, timeout=25) as response:
             return json.loads(response.read().decode("utf-8"))
@@ -28,7 +29,7 @@ def pool_record(item):
             "pool_fee_percentage":number(a.get("pool_fee_percentage")),
             "volume_usd_24h":number((a.get("volume_usd") or {}).get("h24")),
             "reserve_in_usd":number(a.get("reserve_in_usd")),
-            "network":(rel.get("network") or {}).get("data",{}).get("id")}
+            "dex":(rel.get("dex") or {}).get("data",{}).get("id")}
 
 def trade_record(item):
     a=item.get("attributes") or {}
@@ -46,24 +47,34 @@ def collect(network="eth", pool_count=3, trade_count=10, pause=1.0):
     for item in selected:
         record=pool_record(item); trades=[]; address=record.get("pool_address")
         if address:
+            detail_url=f"{API}/networks/{quote(network)}/pools/{quote(address,safe='')}"
+            try:
+                detail=fetch_json(detail_url).get("data") or {}
+                detail_record=pool_record(detail)
+                for key,value in detail_record.items():
+                    if value is not None: record[key]=value
+            except RuntimeError as exc:
+                record["pool_detail_error"]=str(exc)
             if pause: time.sleep(pause)
-            url=f"{API}/networks/{quote(network)}/pools/{quote(address,safe='')}/trades?page=1"
-            try: trades=[trade_record(x) for x in (fetch_json(url).get("data") or [])[:trade_count]]
+            trade_url=f"{API}/networks/{quote(network)}/pools/{quote(address,safe='')}/trades?page=1"
+            try: trades=[trade_record(x) for x in (fetch_json(trade_url).get("data") or [])[:trade_count]]
             except RuntimeError as exc: record["trade_collection_error"]=str(exc)
+        record["network"]=network
         record["observed_trade_count"]=len(trades); record["trades"]=trades
         vol=record.get("volume_usd_24h"); fee=record.get("pool_fee_percentage")
         if vol is not None and vol>0 and fee is not None:
             total_volume+=vol; weighted_sum+=vol*fee
         pools.append(record)
-    return {"schema_version":"1.0","collected_at_utc":datetime.now(timezone.utc).isoformat(),
+    return {"schema_version":"1.1","collected_at_utc":datetime.now(timezone.utc).isoformat(),
       "network":network,"source":"GeckoTerminal public API","source_endpoint":endpoint,
+      "pool_detail_endpoint_template":f"{API}/networks/{network}/pools/{{pool_address}}",
       "selection":"trending_pools page 1; selection-biased discovery sample",
       "requested_pool_count":pool_count,"returned_pool_count":len(pools),
       "requested_trades_per_pool":trade_count,
       "observed_trade_count":sum(p["observed_trade_count"] for p in pools),
       "pool_fee_volume_weighted_percentage":weighted_sum/total_volume if total_volume else None,
-      "cost_components":{"pool_swap_fee":"metadata captured where available","spread":None,
-        "price_impact_slippage":None,"gas":None,"mev":None},
+      "cost_components":{"pool_swap_fee":"pool detail fee metadata captured where available",
+        "spread":None,"price_impact_slippage":None,"gas":None,"mev":None},
       "limitations":["Trending pools are not representative of the whole market.",
         "Trade prints alone do not identify executable spread or realized slippage for a defined order size.",
         "Gas requires transaction receipts and timestamp-aligned ETH/USD prices.",
@@ -81,6 +92,7 @@ def main():
     out.write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n",encoding="utf-8")
     print(json.dumps({"output":str(out),"pools":report["returned_pool_count"],
       "observed_trades":report["observed_trade_count"],
+      "fee_tier_coverage":sum(p["pool_fee_percentage"] is not None for p in report["pools"]),
       "weighted_pool_fee_percentage":report["pool_fee_volume_weighted_percentage"]},indent=2))
 
 if __name__=="__main__": main()
