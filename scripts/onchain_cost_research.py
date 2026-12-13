@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read-only Ethereum DEX execution-cost snapshot: pool fees, gas receipts and Uniswap V3 quotes."""
 import argparse, json, time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
