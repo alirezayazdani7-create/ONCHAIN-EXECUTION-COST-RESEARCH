@@ -1,32 +1,43 @@
-# Methodology
+# Methodology v2
 
-| Component | Evidence required | Initial status |
+## Components
+
+| Component | Method | Interpretation |
 |---|---|---|
-| Pool swap fee | Pool fee tier and swap notional | Pool detail endpoint captured where available |
-| Spread | Executable bid/ask at same time and size | Not measured |
-| Price impact / slippage | Pre-trade quote and realized execution for defined notional | Not measured from prints alone |
-| Gas | Receipt gas used × effective gas price, converted using timestamp-aligned ETH/USD | Not measured |
-| MEV | Transaction ordering/bundle evidence and defensible counterfactual | Not measured |
+| Pool fee | Read the fee() value from the Uniswap V3 pool contract | Exact pool tier, not total trader cost |
+| Spread | Executable bid/ask quotes | Not yet measured separately |
+| Price impact | QuoterV2 exact-input simulation at fixed USD notionals, compared with spot output after removing pool fee | Current-state model estimate, not historical realized slippage |
+| Gas | gasUsed × effectiveGasPrice from each unique transaction receipt | Full transaction cost, not necessarily attributable to one pool leg |
+| Gas USD | Receipt gas cost in ETH × historical ETH/USD from DefiLlama at trade timestamp | Time-aligned external conversion |
+| MEV | Requires ordering/bundle and counterfactual evidence | Not measured |
 
-The trending-pools endpoint is used for discovery. The collector then calls the specific-pool detail endpoint because fee metadata is exposed on that response, not reliably on the trending-pool summary. The collector also samples recent trades.
+## Fixed-notional quote calculation
 
-For fee rate f and notional N, estimated pool fee USD = N × f. This is a pool-level estimate, not the complete execution cost for a trader. Do not double a one-way fee for a round trip unless both legs' routes and fee tiers are known.
+For each pool, the collector reads token0, token1, decimals, fee, and slot0.sqrtPriceX96 at one Ethereum block. It simulates exact-input quotes in both directions for $100, $500, and $1,000 using Uniswap V3 QuoterV2.
 
-A volume-weighted pool fee is descriptive only: sum(volume_i × fee_rate_i) / sum(volume_i).
+The spot ratio is derived from:
+
+sqrtPriceX96² / 2¹⁹²
+
+It is converted to human token units using token decimals. Estimated ex-fee price impact is:
+
+impact_bps = (1 - quoted_output / (spot_expected_output × (1 - fee_tier/1,000,000))) × 10,000
+
+Total shortfall against spot includes both the pool fee and price impact. Spread is not isolated by this method.
+
+## Gas calculation
+
+For each unique transaction hash:
+
+gas_ETH = gasUsed × effectiveGasPrice / 10¹⁸
+
+gas_USD = gas_ETH × historical_ETH_USD
+
+The collector avoids double-counting duplicate hashes. For a rough gas-bps comparison, it divides total gas USD by the largest observed pool trade notional for each unique transaction. This is only a notional proxy: one transaction may route through several pools or perform additional actions.
 
 ## Data quality
-- Missing values remain null; never replace missing evidence with zero.
-- Trending-pool selection is biased.
-- Trade prints are not executable quotes and do not reveal intended order size, pre-trade mid-price, or alternative routes.
-- Gas needs transaction receipts and time-aligned conversion prices.
-- MEV requires separate evidence; do not infer it from price differences alone.
-
-## Next stages
-1. Repeatable timestamped pool/trade snapshots.
-2. Transaction receipt joins for gas.
-3. Quote/route sampling at fixed notionals for spread and price impact.
-4. A documented MEV source and attribution method.
-5. Like-for-like comparison with internal CEX assumptions.
-
-## API references
-- [GeckoTerminal API documentation](https://api.geckoterminal.com/docs/index.html)
+- Current quotes and historical transaction receipts are different observation types; do not label current quote simulation as realized historical slippage.
+- Missing data remains null.
+- Pool sample is limited to top selected Uniswap V3 pools.
+- USD token pricing uses DefiLlama current price snapshots; ETH gas conversion uses historical ETH price.
+- MEV is not inferred from gas or slippage alone.
