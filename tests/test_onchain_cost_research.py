@@ -1,5 +1,5 @@
 import unittest
-from scripts.onchain_cost_research import number, pool_record, trade_record
+from scripts.onchain_cost_research import number, pool_record, trade_record, words, pad_address, pad_uint
 
 class CollectorTests(unittest.TestCase):
     def test_number(self):
@@ -15,5 +15,9 @@ class CollectorTests(unittest.TestCase):
         r=trade_record({"attributes":{"tx_hash":"0x123","volume_in_usd":"250"}})
         self.assertEqual(r["volume_in_usd"],250.0)
         self.assertIsNone(r["price_impact_percentage"])
+    def test_abi_word_helpers(self):
+        self.assertEqual(len(pad_address("0x"+"ab"*20)),64)
+        self.assertEqual(len(pad_uint(123)),64)
+        self.assertEqual(words("0x"+format(42,"064x")),[42])
 
 if __name__=="__main__": unittest.main()
