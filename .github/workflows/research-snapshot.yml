@@ -20,7 +20,7 @@ jobs:
       - name: Unit tests
         run: python -m unittest discover -s tests -v
       - name: Collect public snapshot
-        run: python scripts/onchain_cost_research.py --network eth --pools 3 --trades 10 --pause 2 --output reports/latest.json
+        run: python scripts/onchain_cost_research.py --network eth --dex uniswap_v3 --pools 2 --trades 10 --pause 8 --output reports/latest.json
       - name: Upload snapshot
         uses: actions/upload-artifact@v4
         with:
