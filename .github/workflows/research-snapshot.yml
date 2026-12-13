@@ -11,7 +11,7 @@ concurrency:
 jobs:
   collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,12 +19,12 @@ jobs:
           python-version: "3.11"
       - name: Unit tests
         run: python -m unittest discover -s tests -v
-      - name: Collect public snapshot
-        run: python scripts/onchain_cost_research.py --network eth --dex uniswap_v3 --pools 2 --trades 10 --pause 8 --output reports/latest.json
+      - name: Collect gas receipts and fixed-notional quotes
+        run: python scripts/onchain_cost_research.py --network eth --dex uniswap_v3 --pools 2 --trades 10 --pause 1 --notionals 100,500,1000 --output reports/latest.json
       - name: Upload snapshot
         uses: actions/upload-artifact@v4
         with:
-          name: onchain-cost-snapshot
+          name: onchain-cost-snapshot-v2
           path: reports/latest.json
           if-no-files-found: error
           retention-days: 30
